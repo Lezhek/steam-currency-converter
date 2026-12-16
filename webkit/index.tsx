@@ -167,6 +167,33 @@ function addStyles(): void {
 		.tab_item_discount { width: 190px !important; }
 		.home_marketing_message.small .discount_block { height: auto !important; }
 		.curator #RecommendationsRows .store_capsule.price_inline .discount_block { min-width: 220px !important; }
+		.apphub_StorePrice:has(.scc-hint) {
+			display: inline-flex !important;
+			align-items: center;
+			width: auto !important;
+			min-width: 100px;
+			height: 28px !important;
+			padding-right: 8px;
+			white-space: nowrap !important;
+		}
+		.apphub_StorePrice:has(.scc-hint) .discount_pct,
+		.apphub_StorePrice:has(.scc-hint) .discount_prices {
+			position: static !important;
+			width: auto !important;
+			height: auto !important;
+		}
+		.apphub_StorePrice:has(.scc-hint) .discount_pct {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			height: 100% !important;
+			padding: 0 6px;
+			margin-right: 8px;
+		}
+		.apphub_StorePrice:has(.scc-hint) .discount_original_price,
+		.apphub_StorePrice:has(.scc-hint) .discount_final_price {
+			white-space: nowrap !important;
+		}
 		${MARKET_STYLES}
 	`;
 	document.head.appendChild(style);
