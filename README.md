@@ -10,7 +10,13 @@ The desktop Steam client also shows the converted wallet balance in parentheses 
 
 ![Steam Currency Converter on the Steam store](docs/demo.png)
 
-Fork of [KuroKim/steam-currency-to-rub](https://github.com/KuroKim/steam-currency-to-rub).
+Fork of [Jidos86/steam-currency-converter](https://github.com/Jidos86/steam-currency-converter) (originally forked from [KuroKim/steam-currency-to-rub](https://github.com/KuroKim/steam-currency-to-rub)).
+
+## What's different in this fork
+
+- **Freedom Bank mobile in-app rates:** Fetches Freedom Bank's `mobile` exchange-rate table natively through the Lua backend (avoiding Steam CEF CSP/CORS failures) with a shared 15-minute cache, uses the actual conversion rate to buy the Steam currency with your target currency (plus KZT cross-rates) instead of the non-cash midpoint, and filters the target currency dropdown to Freedom Bank's 10 supported currencies when Freedom Bank is selected.
+- **Expanded Steam Community Market & Inventory Sell support:** Adds dedicated support for Steam's Beta Community Market (`#CommunityTemplate`), classic Market tables and tabs, buy-order summary lines, interactive Recharts and jqPlot price-graph hover tooltips, live price hints next to React and classic Inventory Sell / Buy Order inputs, conflicting foreign-currency protection, and decimal precision for small market prices.
+- **Checkout & cross-origin currency sync:** Converts prices on `checkout.steampowered.com` and syncs the Steam client's detected wallet currency through the Lua backend so pages without `g_rgWalletInfo` (Beta Market, Checkout) convert immediately.
 
 ---
 
