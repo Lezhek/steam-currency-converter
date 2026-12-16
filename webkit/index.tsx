@@ -19,6 +19,7 @@ import {
 	MARKET_STYLES,
 	createMarketController,
 	detectCurrencyFromPageDom,
+	extractMarketPrice,
 	isCommunityMarketPage,
 	type MarketContext,
 	type MarketController,
@@ -68,6 +69,7 @@ const SELECTORS = [
 	'#header_wallet_balance',
 	'div[class*=StoreSalePriceBox]',
 	'.game_purchase_price',
+	'.game_area_purchase_game_dropdown_menu_item_text',
 	'.discount_final_price',
 	'.discount_final_price > div:not([class])',
 	'.search_price',
@@ -410,6 +412,10 @@ function parseNumeric(raw: string): number | null {
 }
 
 function parsePrice(element: HTMLElement): number | null {
+	if (element.classList.contains('game_area_purchase_game_dropdown_menu_item_text') && sourceCurrency) {
+		return extractMarketPrice(element.textContent || '', sourceCurrency, { allowExtraDigits: true });
+	}
+
 	const priceFinal = element.dataset ? element.dataset.priceFinal : undefined;
 	if (priceFinal) {
 		const value = Number(priceFinal) / 100;
