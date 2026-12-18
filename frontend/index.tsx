@@ -4,10 +4,13 @@
  * Settings live in the Lua backend (millennium.config). The panel and webkit
  * module both read them via the `get_settings` callable.
  */
-import { Dropdown, Field, IconsModule, callable, definePlugin, sleep } from '@steambrew/client';
+import { DialogBodyText, Dropdown, Field, IconsModule, callable, definePlugin, sleep } from '@steambrew/client';
 import { useEffect, useState } from 'react';
 import { FREEDOM_BANK_CURRENCIES } from '../shared/exchange-rates';
-import { startWalletDisplay, walletSettingsChanged } from './wallet-balance';
+import { renderWallet, walletSettingsChanged } from './wallet-balance';
+
+/** @ffi */
+export const walletHooks = { render: renderWallet };
 
 const DEFAULT_TARGET = 'RUB';
 
@@ -180,7 +183,7 @@ const SettingsContent = () => {
 						onChange={(option) => void handleSourceChange(String(option.data))}
 					/>
 				)}
-				{sourceSaveFailed && <div role="alert">Could not save the exchange rate source.</div>}
+				{sourceSaveFailed && <DialogBodyText role="alert">Could not save the exchange rate source.</DialogBodyText>}
 			</Field>
 			<Field
 				label="Target currency"
@@ -200,17 +203,14 @@ const SettingsContent = () => {
 						onChange={(option) => void handleChange(String(option.data))}
 					/>
 				)}
-				{targetSaveFailed && <div role="alert">Could not save the target currency.</div>}
+				{targetSaveFailed && <DialogBodyText role="alert">Could not save the target currency.</DialogBodyText>}
 			</Field>
 		</>
 	);
 };
 
-export default definePlugin(() => {
-	startWalletDisplay();
-	return {
-		title: 'Steam Currency Converter',
-		icon: <IconsModule.Settings />,
-		content: <SettingsContent />,
-	};
-});
+export default definePlugin(() => ({
+	title: 'Steam Currency Converter',
+	icon: <IconsModule.Settings />,
+	content: <SettingsContent />,
+}));
