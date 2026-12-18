@@ -261,30 +261,38 @@ function detectCurrencyFromBackend(): { abbr: string; sign: string | null } | nu
 	return match ? { abbr: match.abbr, sign: match.symbol } : null;
 }
 
-// Source currency is taken from authoritative sources in priority order:
-// live page wallet id / priceCurrency meta, the Steam client wallet currency
-// synced through the Lua backend, unambiguous Beta Market / Checkout DOM prices, or cache.
-function detectCurrentCurrency(wallet = detectCurrencyFromWallet()): { abbr: string; sign: string | null } | null {
-	// The storefront homepage can expose regional metadata before the wallet loads.
-	if (!wallet && location.pathname === '/') return detectCurrencyFromBackend() || detectCurrencyFromCache();
-	const authoritative = wallet || detectCurrencyFromMeta();
-	if (authoritative) {
-		if (backendWalletCurrency !== authoritative.abbr) {
-			backendWalletCurrency = authoritative.abbr;
-			void setWalletCurrency({ currency: authoritative.abbr }).catch(() => {
-				/* non-fatal */
-			});
-		}
-		try {
-			const keyed = accountCacheKey();
-			if (keyed) localStorage.setItem(keyed, authoritative.abbr);
-			localStorage.setItem(SOURCE_CACHE_KEY, authoritative.abbr);
-		} catch {
-			/* ignore */
-		}
-		return authoritative;
+function syncDetectedCurrency(abbr: string): void {
+	if (backendWalletCurrency !== abbr) {
+		backendWalletCurrency = abbr;
+		void setWalletCurrency({ currency: abbr }).catch(() => {
+			/* non-fatal */
+		});
 	}
-	const fallback = detectCurrencyFromBackend() || detectCurrencyFromPageDom() || detectCurrencyFromCache();
+	try {
+		const keyed = accountCacheKey();
+		if (keyed) localStorage.setItem(keyed, abbr);
+		localStorage.setItem(SOURCE_CACHE_KEY, abbr);
+	} catch {
+		/* ignore */
+	}
+}
+
+// Source currency is taken from authoritative sources in priority order:
+// live page wallet id, unambiguous live on-page prices (storefront / Beta Market /
+// Checkout), priceCurrency meta, the Steam client wallet currency synced through
+// the Lua backend, or per-account localStorage cache.
+function detectCurrentCurrency(
+	wallet = detectCurrencyFromWallet(),
+	domCurrency = !wallet ? detectCurrencyFromPageDom() : null,
+): { abbr: string; sign: string | null } | null {
+	// The storefront homepage can expose regional metadata before the wallet loads,
+	// so skip priceCurrency meta on '/' but still trust live wallet / live DOM prices.
+	const live = wallet || domCurrency || (location.pathname === '/' ? null : detectCurrencyFromMeta());
+	if (live) {
+		syncDetectedCurrency(live.abbr);
+		return live;
+	}
+	const fallback = detectCurrencyFromBackend() || detectCurrencyFromCache();
 	if (fallback) {
 		try {
 			const keyed = accountCacheKey();
@@ -332,9 +340,34 @@ function formatTarget(value: number, precise = false): string {
 	}
 }
 
+const SHARED_SIGNS: Record<string, string[]> = {
+	'¥': ['CNY', 'JPY'],
+	'kr': ['NOK', 'SEK'],
+};
+
+function textHasConflictingCurrencySign(text: string): boolean {
+	if (!sourceCurrency || !text) return false;
+	for (const [sign, abbr] of Object.entries(SIGN_TO_CURRENCY)) {
+		const isWordSign = /^[A-Za-z]+$/.test(sign);
+		const matched = isWordSign
+			? new RegExp(`(?:^|[^A-Za-z])${sign}(?:$|[^A-Za-z])`).test(text)
+			: text.includes(sign);
+		if (!matched) continue;
+		// Multi-char dollar variants (CDN$, HK$, etc.) appear before '$' in SIGN_TO_CURRENCY.
+		if (sign === '$' && Object.keys(SIGN_TO_CURRENCY).some((s) => s.length > 1 && s.endsWith('$') && text.includes(s))) {
+			continue;
+		}
+		if (abbr === sourceCurrency) return false;
+		if (SHARED_SIGNS[sign]?.includes(sourceCurrency)) return false;
+		return true;
+	}
+	return false;
+}
+
 function textContainsSupportedCurrency(text: string): boolean {
 	if (!text) return false;
-	if (sourceCurrencySign && text.includes(sourceCurrencySign)) return true;
+	if (sourceCurrencySign && text.includes(sourceCurrencySign)) return !textHasConflictingCurrencySign(text);
+	if (textHasConflictingCurrencySign(text)) return false;
 	return Object.keys(SIGN_TO_CURRENCY).some((sign) => text.includes(sign));
 }
 
@@ -770,7 +803,9 @@ function run(): void {
 			}
 			if (stopped) return;
 			const wallet = detectCurrencyFromWallet();
-			const currencyChanged = wallet !== null && wallet.abbr !== sourceCurrency;
+			const domCurrency = !wallet ? detectCurrencyFromPageDom() : null;
+			const liveCurrency = wallet?.abbr ?? domCurrency?.abbr ?? backendWalletCurrency ?? null;
+			const currencyChanged = liveCurrency !== null && liveCurrency !== sourceCurrency;
 			const changed = previousTarget !== targetCurrency || previousProvider !== preferFreedomBank || currencyChanged;
 			if (changed) {
 				rate = null;
@@ -778,7 +813,7 @@ function run(): void {
 			}
 			if (rate !== null) return;
 			if (!sourceCurrency || currencyChanged) {
-				const detected = detectCurrentCurrency(wallet);
+				const detected = detectCurrentCurrency(wallet, domCurrency);
 				if (!detected) return;
 				sourceCurrency = detected.abbr;
 				sourceCurrencySign = detected.sign;

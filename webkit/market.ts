@@ -249,13 +249,19 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 						'#review_subtotal_value, #review_total_value, #checkout_review_cart_area .price, .checkout_content .price, .payment_method_total',
 					),
 				)
-			: [];
+			: host === 'store.steampowered.com'
+				? Array.from(
+						document.querySelectorAll<HTMLElement>(
+							'.discount_final_price, .game_purchase_price, .search_price, div[class*=StoreSalePriceBox], .StoreSalePriceWidgetContainer div',
+						),
+					).slice(0, 80)
+				: [];
 	if (candidates.length === 0) return null;
 
 	const observed = new Set<string>();
 	for (const el of candidates) {
-		if (el.children.length > 0 || el.closest(BETA_IGNORED_ANCESTORS)) continue;
-		const text = (el.textContent || '').trim();
+		if (el.closest(BETA_IGNORED_ANCESTORS)) continue;
+		const text = getOwnTextWithoutHints(el);
 		if (!text || text.length > 60 || !/\d/.test(text)) continue;
 
 		const matches = collectDedupedMatches(text);
