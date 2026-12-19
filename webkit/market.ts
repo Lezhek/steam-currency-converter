@@ -230,7 +230,7 @@ export function extractMarketPrice(
 	return extractMarketPriceMatch(text, expectedCurrency, options)?.amount ?? null;
 }
 
-const AMBIGUOUS_DETECT_TOKENS = new Set(['¥', 'kr', '$', 'R', 'Br', 'P']);
+const AMBIGUOUS_DETECT_TOKENS = new Set(['¥', 'kr', 'R', 'Br', 'P']);
 
 function isPriceLeaf(element: HTMLElement): boolean {
 	for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
@@ -259,7 +259,7 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 			: host === 'store.steampowered.com'
 				? Array.from(
 						document.querySelectorAll<HTMLElement>(
-							'.discount_final_price, .game_purchase_price, .search_price, div[class*=StoreSalePriceBox], .StoreSalePriceWidgetContainer div',
+							'#header_wallet_balance, .discount_final_price, .game_purchase_price, .search_price, div[class*=StoreSalePriceBox], .StoreSalePriceWidgetContainer div, .addfunds_area_purchase_game .price',
 						),
 					).slice(0, 40)
 				: [];
