@@ -232,6 +232,13 @@ export function extractMarketPrice(
 
 const AMBIGUOUS_DETECT_TOKENS = new Set(['¥', 'kr', '$', 'R', 'Br', 'P']);
 
+function isPriceLeaf(element: HTMLElement): boolean {
+	for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
+		if (!child.classList.contains('scc-hint')) return false;
+	}
+	return true;
+}
+
 /**
  * Fallback currency detector for pages that omit both `g_rgWalletInfo` and
  * `<meta itemprop="priceCurrency">` (such as Beta Community Market `#CommunityTemplate`
@@ -254,13 +261,14 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 						document.querySelectorAll<HTMLElement>(
 							'.discount_final_price, .game_purchase_price, .search_price, div[class*=StoreSalePriceBox], .StoreSalePriceWidgetContainer div',
 						),
-					).slice(0, 80)
+					).slice(0, 40)
 				: [];
 	if (candidates.length === 0) return null;
 
 	const observed = new Set<string>();
+	let matchedLeaves = 0;
 	for (const el of candidates) {
-		if (el.closest(BETA_IGNORED_ANCESTORS)) continue;
+		if (!isPriceLeaf(el) || el.closest(BETA_IGNORED_ANCESTORS)) continue;
 		const text = getOwnTextWithoutHints(el);
 		if (!text || text.length > 60 || !/\d/.test(text)) continue;
 
@@ -270,6 +278,7 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 			observed.add(m.abbr);
 			if (observed.size > 1) return null;
 		}
+		if (matches.length > 0 && ++matchedLeaves >= 25) break;
 	}
 
 	if (observed.size !== 1) return null;
@@ -291,12 +300,30 @@ export function isBetaMarketPage(): boolean {
 }
 
 function getOwnTextWithoutHints(element: HTMLElement): string {
-	if (!element.querySelector('.scc-hint')) {
+	let hasHintChild = false;
+	for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
+		if (child.classList.contains('scc-hint')) {
+			hasHintChild = true;
+			break;
+		}
+	}
+	if (!hasHintChild && !element.querySelector('.scc-hint')) {
 		return (element.textContent || '').trim();
 	}
-	const clone = element.cloneNode(true) as HTMLElement;
-	clone.querySelectorAll('.scc-hint').forEach((n) => n.remove());
-	return (clone.textContent || '').trim();
+	let out = '';
+	const collect = (node: Node) => {
+		for (let child = node.firstChild; child; child = child.nextSibling) {
+			if (child.nodeType === Node.TEXT_NODE) {
+				out += child.textContent || '';
+			} else if (child.nodeType === Node.ELEMENT_NODE) {
+				const el = child as Element;
+				if (el.classList.contains('scc-hint')) continue;
+				collect(el);
+			}
+		}
+	};
+	collect(element);
+	return out.trim();
 }
 
 function isHiddenByStyle(element: HTMLElement): boolean {

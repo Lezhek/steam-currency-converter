@@ -200,6 +200,41 @@ async function fetchRates(b: string, quote: string): Promise<number> {
 	throw lastError instanceof Error ? lastError : new Error('Failed to fetch rates');
 }
 
+export function getCachedRate(
+	base: string,
+	source: string,
+	preferFreedomBank: boolean,
+): number | null {
+	const b = base.toLowerCase();
+	const quote = source.toLowerCase();
+	if (!b || !quote || b === quote) return null;
+	const bankKey = `freedom_mobile_buy_${b}_${quote}`;
+	const now = Date.now();
+	try {
+		if (preferFreedomBank) {
+			const bankTimeout = Number(localStorage.getItem(cacheTimeoutKey(bankKey)) || 0);
+			if (bankTimeout > now) {
+				const bankCache = safeParseJSON<RatesDoc>(localStorage.getItem(cacheKey(bankKey)));
+				const cachedBankRate = readRate(bankCache, b, quote);
+				if (cachedBankRate !== undefined) return cachedBankRate;
+			}
+		} else {
+			const timeout = Number(localStorage.getItem(cacheTimeoutKey(b)) || 0);
+			if (timeout > now) {
+				const cache = safeParseJSON<RatesDoc>(localStorage.getItem(cacheKey(b)));
+				const rateDate = cache && typeof cache.date === 'string' ? Date.parse(cache.date) : 0;
+				if (rateDate + 24 * 60 * 60 * 1000 > now) {
+					const cachedRate = readRate(cache, b, quote);
+					if (cachedRate !== undefined) return cachedRate;
+				}
+			}
+		}
+	} catch {
+		/* localStorage may be unavailable */
+	}
+	return null;
+}
+
 export async function getRate(
 	base: string,
 	source: string,

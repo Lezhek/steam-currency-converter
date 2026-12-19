@@ -12,7 +12,7 @@
  * from the plugin settings via the lua backend.
  */
 import { callable } from '@steambrew/webkit';
-import { getRate, safeParseJSON } from '../shared/exchange-rates';
+import { getCachedRate, getRate, safeParseJSON } from '../shared/exchange-rates';
 import { tokenToNumber } from '../shared/price-number';
 import { STEAM_CURRENCIES, findCurrencyById } from '../shared/steam-currencies';
 import {
@@ -20,6 +20,7 @@ import {
 	createMarketController,
 	detectCurrencyFromPageDom,
 	extractMarketPrice,
+	extractMarketPriceMatch,
 	isCommunityMarketPage,
 	type MarketContext,
 	type MarketController,
@@ -105,11 +106,15 @@ const SELECTORS = [
 	'#review_total_value',
 	'#payment_method_review_provider_total',
 	'#payment_method_review_steam_account_total',
+	'#payment_info_method_label',
 	'.checkout_content .price',
 	'#cart_item_list .price',
 	'div[class*=EstimatedTotal]',
 	'div[class*=SubtotalRow] > div:last-child',
 	'div[class*=CheckoutSummary] div[class*=Price]',
+	// Storefront price filter headers/buttons ("Under 3 000₸")
+	'.home_section_title',
+	'.btnv6_white_transparent > span',
 ]
 	.map((x) => `${x}:not([data-scc-done="1"])`)
 	.join(', ');
@@ -119,6 +124,9 @@ const EXTRA_SCAN_PATHS = ['/cart', '/checkout'];
 let sourceCurrency: string | null = null;
 let sourceCurrencySign: string | null = null;
 let backendWalletCurrency: string | null = null;
+let currencyVerifiedByLiveSource = false;
+let settingsLoaded = false;
+let ssrPending = false;
 let targetCurrency = 'RUB';
 let preferFreedomBank = false;
 let rate: number | null = null; // 1 source unit = `rate` target units
@@ -262,7 +270,7 @@ function detectCurrencyFromBackend(): { abbr: string; sign: string | null } | nu
 }
 
 function syncDetectedCurrency(abbr: string): void {
-	if (backendWalletCurrency !== abbr) {
+	if (settingsLoaded && backendWalletCurrency !== abbr) {
 		backendWalletCurrency = abbr;
 		void setWalletCurrency({ currency: abbr }).catch(() => {
 			/* non-fatal */
@@ -449,11 +457,23 @@ function parsePrice(element: HTMLElement): number | null {
 	if (element.classList.contains('game_area_purchase_game_dropdown_menu_item_text') && sourceCurrency) {
 		return extractMarketPrice(element.textContent || '', sourceCurrency, { allowExtraDigits: true });
 	}
+	if (
+		sourceCurrency &&
+		(element.id === 'payment_info_method_label' ||
+			element.classList.contains('home_section_title') ||
+			element.parentElement?.classList.contains('btnv6_white_transparent'))
+	) {
+		return extractMarketPrice(element.textContent || '', sourceCurrency, { allowExtraDigits: false });
+	}
 
 	const priceFinal = element.dataset ? element.dataset.priceFinal : undefined;
 	if (priceFinal) {
 		const value = Number(priceFinal) / 100;
 		return Number.isFinite(value) && value > 0 ? value : null;
+	}
+
+	if (element.childElementCount === 0) {
+		return parseNumeric(element.textContent || '');
 	}
 
 	const clone = element.cloneNode(true) as HTMLElement;
@@ -498,24 +518,31 @@ function injectPrice(element: HTMLElement, forceInline = false): void {
 }
 
 function scanLooseCartPrices(root: Document | HTMLElement): void {
-	if (!sourceCurrencySign) return;
-	if (!EXTRA_SCAN_PATHS.some((p) => location.pathname.startsWith(p))) return;
+	if (!sourceCurrencySign || !sourceCurrency) return;
+	const isCheckoutHost = location.hostname.toLowerCase() === 'checkout.steampowered.com';
+	if (!isCheckoutHost && !EXTRA_SCAN_PATHS.some((p) => location.pathname.startsWith(p))) return;
 
 	const sign = sourceCurrencySign;
 	const start: Node = root.nodeType === 1 ? root : document.body;
+	if (!start) return;
 	const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
 	const targets: HTMLElement[] = [];
 
 	let node: Node | null = walker.currentNode;
 	while (node) {
-		if (node instanceof HTMLElement && node.childElementCount === 0 && !node.hasAttribute('data-scc-done')) {
+		if (
+			node instanceof HTMLElement &&
+			node.childElementCount === 0 &&
+			!node.hasAttribute('data-scc-done') &&
+			!node.closest('script, style, noscript, template, svg, input, textarea, select, option, .scc-hint')
+		) {
 			const text = (node.textContent || '').trim();
 			if (
 				text.length > 0 &&
-				text.length <= 24 &&
+				text.length <= 120 &&
 				text.includes(sign) &&
 				/\d/.test(text) &&
-				!/[A-Za-zА-Яа-яЁё]{3,}/.test(text.split(sign).join(' '))
+				extractMarketPriceMatch(text, sourceCurrency, { allowExtraDigits: false }) !== null
 			) {
 				targets.push(node);
 			}
@@ -620,7 +647,7 @@ function scanBarePrices(root: Document | HTMLElement): void {
 }
 
 function runInjection(root: Document | HTMLElement = document): void {
-	if (!sourceCurrency || rate == null) return;
+	if (ssrPending || !sourceCurrency || rate == null) return;
 
 	const ctx = currentMarketContext();
 	if (isCommunityMarketPage()) {
@@ -759,6 +786,32 @@ function clearPriceHints(): void {
 	document.querySelectorAll('[data-scc-done]').forEach((element) => element.removeAttribute('data-scc-done'));
 }
 
+function isSsrPage(): boolean {
+	return (
+		document.getElementById('CommunityTemplate') !== null ||
+		document.getElementById('StoreTemplate') !== null ||
+		document.querySelector('script[src*="/ssr/"]') !== null
+	);
+}
+
+function hasReactInternalKey(target: object | null): boolean {
+	if (!target) return false;
+	for (const key of Object.keys(target)) {
+		if (key.startsWith('__reactContainer$') || key.startsWith('__reactFiber$')) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function isSsrHydrated(): boolean {
+	return (
+		hasReactInternalKey(document) ||
+		hasReactInternalKey(document.getElementById('CommunityTemplate')) ||
+		hasReactInternalKey(document.getElementById('StoreTemplate'))
+	);
+}
+
 function run(): void {
 	const host = location.hostname.toLowerCase();
 	if (
@@ -772,6 +825,55 @@ function run(): void {
 	addStyles();
 	readCachedSettings();
 	marketController = createMarketController(currentMarketContext);
+
+	let ssrPollTimer = 0;
+	let ssrSettleTimer = 0;
+	ssrPending = isSsrPage();
+	if (ssrPending) {
+		const deadline = Date.now() + 2500;
+		const finishSsrWait = () => {
+			if (!ssrPending) return;
+			ssrPending = false;
+			scheduleInjection();
+		};
+		const pollHydration = () => {
+			ssrPollTimer = 0;
+			if (!ssrPending) return;
+			if (isSsrHydrated()) {
+				// Let React finish its concurrent hydration commit before appending hints.
+				ssrSettleTimer = window.setTimeout(finishSsrWait, 150);
+				return;
+			}
+			if (Date.now() >= deadline) {
+				finishSsrWait();
+				return;
+			}
+			ssrPollTimer = window.setTimeout(pollHydration, 50);
+		};
+		pollHydration();
+	}
+
+	// Fast warm-cache path: if currency and a fresh rate are already available locally,
+	// inject immediately without blocking first paint on the Lua settings IPC roundtrip.
+	let loggedInitialRate = false;
+	const initialWallet = detectCurrencyFromWallet();
+	const initialDom = !initialWallet ? detectCurrencyFromPageDom() : null;
+	const initialMeta = !initialWallet && !initialDom && location.pathname !== '/' ? detectCurrencyFromMeta() : null;
+	const initialLive = initialWallet || initialDom || initialMeta;
+	const initialDetected = initialLive || detectCurrencyFromCache();
+	if (initialDetected && initialDetected.abbr !== targetCurrency) {
+		const cachedRate = getCachedRate(targetCurrency, initialDetected.abbr, preferFreedomBank);
+		if (cachedRate !== null) {
+			sourceCurrency = initialDetected.abbr;
+			sourceCurrencySign = initialDetected.sign;
+			currencyVerifiedByLiveSource = Boolean(initialLive);
+			rate = 1 / cachedRate;
+			if (!ssrPending) {
+				runInjection(document);
+			}
+		}
+	}
+
 	startObserver();
 
 	let updating = false;
@@ -790,6 +892,7 @@ function run(): void {
 					wallet_currency?: string;
 				}>(await getSettings());
 				if (settings?.target_currency && /^[A-Za-z]{3}$/.test(settings.target_currency)) {
+					settingsLoaded = true;
 					targetCurrency = settings.target_currency.toUpperCase();
 					preferFreedomBank = settings.rate_source === 'freedom_bank';
 					if (settings.wallet_currency && /^[A-Za-z]{3}$/.test(settings.wallet_currency)) {
@@ -803,24 +906,53 @@ function run(): void {
 			}
 			if (stopped) return;
 			const wallet = detectCurrencyFromWallet();
-			const domCurrency = !wallet ? detectCurrencyFromPageDom() : null;
-			const liveCurrency = wallet?.abbr ?? domCurrency?.abbr ?? backendWalletCurrency ?? null;
+			const domCurrency = !wallet && !currencyVerifiedByLiveSource ? detectCurrencyFromPageDom() : null;
+			if (wallet || domCurrency) {
+				currencyVerifiedByLiveSource = true;
+			}
+			const liveCurrency = wallet?.abbr ?? domCurrency?.abbr ?? (currencyVerifiedByLiveSource ? sourceCurrency : backendWalletCurrency) ?? null;
 			const currencyChanged = liveCurrency !== null && liveCurrency !== sourceCurrency;
 			const changed = previousTarget !== targetCurrency || previousProvider !== preferFreedomBank || currencyChanged;
 			if (changed) {
 				rate = null;
+				loggedInitialRate = false;
 				clearPriceHints();
 			}
-			if (rate !== null) return;
+			if (currencyVerifiedByLiveSource && sourceCurrency) {
+				syncDetectedCurrency(sourceCurrency);
+			}
+			if (rate !== null) {
+				if (!loggedInitialRate && sourceCurrency) {
+					loggedInitialRate = true;
+					log(
+						'source:',
+						sourceCurrency,
+						'target:',
+						targetCurrency,
+						'provider:',
+						preferFreedomBank ? 'freedom_bank' : 'currency_api',
+						'rate 1',
+						sourceCurrency,
+						'=',
+						rate,
+						targetCurrency,
+					);
+				}
+				return;
+			}
 			if (!sourceCurrency || currencyChanged) {
 				const detected = detectCurrentCurrency(wallet, domCurrency);
 				if (!detected) return;
 				sourceCurrency = detected.abbr;
 				sourceCurrencySign = detected.sign;
+				if (wallet || domCurrency || (location.pathname !== '/' && detectCurrencyFromMeta())) {
+					currencyVerifiedByLiveSource = true;
+				}
 			}
 			if (sourceCurrency === targetCurrency) return;
 
 			rate = 1 / await getRate(targetCurrency, sourceCurrency, preferFreedomBank, getFreedomBankRates);
+			loggedInitialRate = true;
 			log(
 				'source:',
 				sourceCurrency,
@@ -859,8 +991,11 @@ function run(): void {
 	document.addEventListener('visibilitychange', onVisibility);
 	window.addEventListener('pagehide', () => {
 		stopped = true;
+		ssrPending = false;
 		triggerRefresh = null;
 		clearTimeout(timer);
+		clearTimeout(ssrPollTimer);
+		clearTimeout(ssrSettleTimer);
 		document.removeEventListener('visibilitychange', onVisibility);
 	}, { once: true });
 	void refresh();
