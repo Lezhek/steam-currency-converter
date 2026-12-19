@@ -1,5 +1,5 @@
-# Steam Currency Converter - one-line installer.
-#   irm https://raw.githubusercontent.com/Jidos86/steam-currency-converter/main/scripts/web-install.ps1 | iex
+﻿# Steam Currency Converter - one-line installer.
+#   irm https://raw.githubusercontent.com/Lezhek/steam-currency-converter/main/scripts/web-install.ps1 | iex
 #
 # Self-contained: no param()/CmdletBinding (breaks under `iex`), no BOM.
 # Env vars: SCC_REPO, SCC_REF, SCC_STEAM_PATH, SCC_LANG (en|ru).
@@ -8,7 +8,7 @@
     $ErrorActionPreference = 'Stop'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $repo   = if ($env:SCC_REPO) { $env:SCC_REPO } else { 'Jidos86/steam-currency-converter' }
+    $repo   = if ($env:SCC_REPO) { $env:SCC_REPO } else { 'Lezhek/steam-currency-converter' }
     $ref    = if ($env:SCC_REF)  { $env:SCC_REF }  else { 'main' }
     $folder = 'steam-currency-converter'
     $name   = 'steam_currency_converter'   # plugin.json "name"

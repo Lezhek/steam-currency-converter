@@ -16,7 +16,7 @@ Fork of [Jidos86/steam-currency-converter](https://github.com/Jidos86/steam-curr
 
 - **Freedom Bank mobile in-app rates:** Fetches Freedom Bank's `mobile` exchange-rate table natively through the Lua backend (avoiding Steam CEF CSP/CORS failures) with a shared 15-minute cache, uses the actual conversion rate to buy the Steam currency with your target currency (plus KZT cross-rates) instead of the non-cash midpoint, and filters the target currency dropdown to Freedom Bank's 10 supported currencies when Freedom Bank is selected.
 - **Expanded Steam Community Market & Inventory Sell support:** Adds dedicated support for Steam's Beta Community Market (`#CommunityTemplate`), classic Market tables and tabs, buy-order summary lines, interactive Recharts and jqPlot price-graph hover tooltips, live price hints next to React and classic Inventory Sell / Buy Order inputs, conflicting foreign-currency protection, and decimal precision for small market prices.
-- **Checkout & cross-origin currency sync:** Converts prices on `checkout.steampowered.com` and syncs the Steam client's detected wallet currency through the Lua backend so pages without `g_rgWalletInfo` (Beta Market, Checkout) convert immediately.
+- **Checkout, Store/Hub UI & cross-account currency sync:** Converts prices on `checkout.steampowered.com` and multi-option Store purchase dropdowns, fixes Community Hub `.apphub_StorePrice` layout, syncs the Steam client's detected wallet currency through the Lua backend, prioritizes unambiguous live on-page currencies after switching Steam accounts, and guards against converting foreign-currency symbols with the wrong rate.
 
 ---
 
@@ -42,7 +42,7 @@ Currency and rate source changes take effect without restarting Steam. Visible s
 ### One line (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/Jidos86/steam-currency-converter/main/scripts/web-install.ps1 | iex
+irm https://raw.githubusercontent.com/Lezhek/steam-currency-converter/main/scripts/web-install.ps1 | iex
 ```
 
 Installs [Millennium](https://steambrew.app) first if it's missing (downloads the
