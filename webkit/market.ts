@@ -231,6 +231,21 @@ export function extractMarketPrice(
 }
 
 const AMBIGUOUS_DETECT_TOKENS = new Set(['¥', 'kr', 'R', 'Br', 'P']);
+const DOLLAR_CURRENCIES = new Set([
+	'USD',
+	'CAD',
+	'AUD',
+	'NZD',
+	'SGD',
+	'HKD',
+	'TWD',
+	'MXN',
+	'BRL',
+	'ARS',
+	'CLP',
+	'COP',
+	'UYU',
+]);
 
 function isPriceLeaf(element: HTMLElement): boolean {
 	for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
@@ -244,8 +259,12 @@ function isPriceLeaf(element: HTMLElement): boolean {
  * `<meta itemprop="priceCurrency">` (such as Beta Community Market `#CommunityTemplate`
  * and `checkout.steampowered.com`). Returns a currency only when visible price
  * leaves unambiguously agree on one non-ambiguous currency.
+ *
+ * When only bare `$` tokens are observed and `preferredCurrency` is already
+ * another Steam dollar currency (e.g. CAD/AUD rendered as `$` by a client-side
+ * locale formatter), `preferredCurrency` is preserved instead of forcing USD.
  */
-export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | null {
+export function detectCurrencyFromPageDom(preferredCurrency?: string | null): { abbr: string; sign: string } | null {
 	const host = location.hostname.toLowerCase();
 	const betaRoot = document.querySelector<HTMLElement>(BETA_MARKET_ROOT);
 	const candidates: HTMLElement[] = betaRoot
@@ -266,6 +285,7 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 	if (candidates.length === 0) return null;
 
 	const observed = new Set<string>();
+	let onlyBareDollar = true;
 	let matchedLeaves = 0;
 	for (const el of candidates) {
 		if (!isPriceLeaf(el) || el.closest(BETA_IGNORED_ANCESTORS)) continue;
@@ -275,6 +295,7 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 		const matches = collectDedupedMatches(text);
 		for (const m of matches) {
 			if (AMBIGUOUS_DETECT_TOKENS.has(m.token)) continue;
+			if (m.token !== '$') onlyBareDollar = false;
 			observed.add(m.abbr);
 			if (observed.size > 1) return null;
 		}
@@ -282,7 +303,11 @@ export function detectCurrencyFromPageDom(): { abbr: string; sign: string } | nu
 	}
 
 	if (observed.size !== 1) return null;
-	const [abbr] = Array.from(observed);
+	let [abbr] = Array.from(observed);
+	const preferred = preferredCurrency?.toUpperCase() ?? null;
+	if (abbr === 'USD' && onlyBareDollar && preferred && DOLLAR_CURRENCIES.has(preferred)) {
+		abbr = preferred;
+	}
 	const info = STEAM_CURRENCIES.find((c) => c.abbr === abbr);
 	return info ? { abbr: info.abbr, sign: info.symbol } : null;
 }

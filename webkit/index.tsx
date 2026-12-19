@@ -291,7 +291,7 @@ function syncDetectedCurrency(abbr: string): void {
 // the Lua backend, or per-account localStorage cache.
 function detectCurrentCurrency(
 	wallet = detectCurrencyFromWallet(),
-	domCurrency = !wallet ? detectCurrencyFromPageDom() : null,
+	domCurrency = !wallet ? detectCurrencyFromPageDom(backendWalletCurrency) : null,
 ): { abbr: string; sign: string | null } | null {
 	// The storefront homepage can expose regional metadata before the wallet loads,
 	// so skip priceCurrency meta on '/' but still trust live wallet / live DOM prices.
@@ -856,11 +856,12 @@ function run(): void {
 	// Fast warm-cache path: if currency and a fresh rate are already available locally,
 	// inject immediately without blocking first paint on the Lua settings IPC roundtrip.
 	let loggedInitialRate = false;
+	const cachedFallback = detectCurrencyFromCache();
 	const initialWallet = detectCurrencyFromWallet();
-	const initialDom = !initialWallet ? detectCurrencyFromPageDom() : null;
+	const initialDom = !initialWallet ? detectCurrencyFromPageDom(backendWalletCurrency ?? cachedFallback?.abbr) : null;
 	const initialMeta = !initialWallet && !initialDom && location.pathname !== '/' ? detectCurrencyFromMeta() : null;
 	const initialLive = initialWallet || initialDom || initialMeta;
-	const initialDetected = initialLive || detectCurrencyFromCache();
+	const initialDetected = initialLive || cachedFallback;
 	if (initialDetected && initialDetected.abbr !== targetCurrency) {
 		const cachedRate = getCachedRate(targetCurrency, initialDetected.abbr, preferFreedomBank);
 		if (cachedRate !== null) {
@@ -906,7 +907,7 @@ function run(): void {
 			}
 			if (stopped) return;
 			const wallet = detectCurrencyFromWallet();
-			const domCurrency = !wallet && !currencyVerifiedByLiveSource ? detectCurrencyFromPageDom() : null;
+			const domCurrency = !wallet && !currencyVerifiedByLiveSource ? detectCurrencyFromPageDom(backendWalletCurrency) : null;
 			if (wallet || domCurrency) {
 				currencyVerifiedByLiveSource = true;
 			}
